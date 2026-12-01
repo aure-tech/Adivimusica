@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Adivina la canción</title>
+<style>
+:root{--bg:#f6f4fb;--card:#fff;--tx:#1d1730;--mu:#6b6480;--a:#e8318a;--b:#2f7cf6;--ok:#17a561;--ko:#d93a3a;--bd:#e3dff0;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#120e1f;--card:#1e1830;--tx:#f1eefa;--mu:#9d95b8;--bd:#322a4d;color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:1.5rem;margin:.2em 0 .6em;text-align:center}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;margin-bottom:14px}
+label{font-size:.85rem;color:var(--mu);display:block;margin:8px 0 4px}
+input[type=text],textarea{width:100%;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit}
+textarea{min-height:130px}
+button{font:inherit;border:0;border-radius:12px;padding:12px 16px;cursor:pointer;color:#fff;background:var(--tx);font-weight:600}
+button:disabled{opacity:.35;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1}
+.score{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.team{border-radius:16px;padding:12px;text-align:center;color:#fff;transition:transform .15s,box-shadow .15s}
+.team.t0{background:var(--a)}.team.t1{background:var(--b)}
+.team.on{transform:scale(1.04);box-shadow:0 0 0 4px var(--tx)}
+.team.lock{opacity:.45}
+.team .n{font-weight:700}.team .p{font-size:2.6rem;font-weight:800;line-height:1.1}
+.team .bar{height:6px;background:rgba(255,255,255,.3);border-radius:4px;margin-top:6px;overflow:hidden}
+.team .bar i{display:block;height:100%;background:#fff;width:0}
+.stage{text-align:center}
+.status{font-size:1.15rem;font-weight:700;min-height:1.6em;margin:6px 0 12px}
+.big{font-size:1.1rem;padding:16px}
+.buzz{height:90px;font-size:1.2rem}.b0{background:var(--a)}.b1{background:var(--b)}
+.clock{font-size:3.2rem;font-weight:800;min-height:1.2em}
+.ans{margin-top:10px;padding:12px;border:1px dashed var(--bd);border-radius:12px;color:var(--mu);font-size:.95rem}
+.ans b{color:var(--tx)}
+.ok{background:var(--ok)}.ko{background:var(--ko)}.sec{background:var(--mu)}
+.hint{font-size:.8rem;color:var(--mu);text-align:center;margin-top:8px}
+.win{position:fixed;inset:0;background:rgba(10,6,20,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#fff;text-align:center;padding:20px;z-index:9}
+.win h2{font-size:2.4rem;margin:0}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>🎵 Adivina la canción</h1>
+
+<section id="setup">
+  <div class="card">
+    <div class="row">
+      <div><label>Equipo 1</label><input type="text" id="n0" value="Equipo Rosa"></div>
+      <div><label>Equipo 2</label><input type="text" id="n1" value="Equipo Azul"></div>
+    </div>
+    <label>Canciones (una por línea: Artista - Título). Modo manual: tú reproduces el fragmento desde tu móvil o plataforma de música.</label>
+    <textarea id="list">Lady Gaga & Bruno Mars - Die With A Smile
+ROSÉ & Bruno Mars - APT.
+Sabrina Carpenter - Espresso
+Sabrina Carpenter - Manchild
+Kendrick Lamar - Not Like Us
+Billie Eilish - BIRDS OF A FEATHER
+HUNTR/X - Golden
+Bad Bunny - DtMF
+Shakira - Soltera
+Alex Warren - Ordinary</textarea>
+    <label>O carga tus propios audios (mp3, m4a…): se reproduce un fragmento de 3 s al azar que se repite hasta que alguien pulse. El nombre del archivo será la respuesta.</label>
+    <input type="file" id="files" accept="audio/*" multiple>
+    <label>O elige una carpeta entera (se cargan todos los audios que contenga):</label>
+    <input type="file" id="folder" webkitdirectory directory multiple>
+    <div class="hint" id="fcount"></div>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:14px"><input type="checkbox" id="voice"> 🎤 Reconocer la respuesta por voz (puntúa solo)</label>
+    <div class="hint" id="vhint" style="text-align:left"></div>
+  </div>
+  <button class="big" style="width:100%" id="start">Empezar partida (primero en llegar a 10)</button>
+</section>
+
+<section id="game" class="hide">
+  <div class="score">
+    <div class="team t0" id="T0"><div class="n" id="tn0"></div><div class="p" id="p0">0</div><div class="bar"><i id="bar0"></i></div></div>
+    <div class="team t1" id="T1"><div class="n" id="tn1"></div><div class="p" id="p1">0</div><div class="bar"><i id="bar1"></i></div></div>
+  </div>
+  <div class="card stage">
+    <div class="status" id="status"></div>
+    <div class="clock" id="clock"></div>
+    <div class="hint" id="heard" style="min-height:1.2em;font-size:1rem"></div>
+    <div class="row" style="margin-bottom:10px">
+      <button class="buzz b0" id="bz0">🔔 <span id="bn0"></span><br><small>(tecla A)</small></button>
+      <button class="buzz b1" id="bz1">🔔 <span id="bn1"></span><br><small>(tecla L)</small></button>
+    </div>
+    <div class="row">
+      <button class="big" id="play">▶ Reproducir fragmento</button>
+      <button class="big sec" id="next">Siguiente ⏭</button>
+    </div>
+    <div class="ans" id="ans"><button class="sec" id="show" style="padding:6px 12px">👁 Ver respuesta (anfitrión)</button><span id="answer" class="hide"></span></div>
+    <div class="row hide" id="judge" style="margin-top:12px">
+      <button class="ok big" id="yes">✔ Acertó +1</button>
+      <button class="ko big" id="no">✘ Falló</button>
+    </div>
+    <div class="hint">Al pulsar el botón, el equipo tiene 5 segundos para responder. Espacio = reproducir.</div>
+  </div>
+  <button class="sec" id="reset" style="width:100%">Nueva partida</button>
+</section>
+</main>
+
+<div class="win hide" id="win"><div style="font-size:4rem">🏆</div><h2 id="wt"></h2><button class="big" id="again">Jugar otra vez</button></div>
+
+<script>
+const GOAL=10, FRAG=3, ANS=5;
+const $=id=>document.getElementById(id);
+let songs=[],deck=[],names=['',''],score=[0,0],cur=null,phase='idle',team=-1,locked=[false,false],
+    timer=null,left=0,audio=null,fileSongs=[],stopAt=0,startAt=0,gap=false,gapT=null,dur=60,ac=null;
+
+let fileKeys=new Set();
+function updFiles(){
+  $('fcount').innerHTML=fileSongs.length?'<b>'+fileSongs.length+' audio(s) cargado(s)</b>, se usarán en orden aleatorio en lugar de la lista. Puedes seguir añadiendo más. <a href="#" id="clr">Vaciar</a>':'';
+  const c=$('clr');if(c)c.onclick=ev=>{ev.preventDefault();fileSongs=[];fileKeys=new Set();updFiles()};
+}
+let plist=[];
+const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+function updPl(msg){
+  $('pcount').innerHTML=msg||(plist.length?'<b>Lista cargada: '+plist.length+' canciones.</b> '+(fileSongs.length?'Se usarán las coincidencias entre la lista y tus audios.':'Sin audios cargados: modo manual con los títulos de la lista.')+' <a href="#" id="clp">Quitar lista</a>':'');
+  const c=$('clp');if(c)c.onclick=ev=>{ev.preventDefault();plist=[];updPl()};
+}
+if($('plist'))$('plist').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';
+  if(!f)return;
+  const txt=await f.text(),out=[];let title='';
+  txt.split(/\r?\n/).forEach(l=>{
+    l=l.trim();if(!l)return;
+    if(/^#EXTINF:/i.test(l)){title=(l.split(',').slice(1).join(',')||'').trim();return}
+    if(l[0]==='#'||/^\[playlist\]|^NumberOfEntries|^Version|^Title\d+=|^Length\d+=/i.test(l))return;
+    const m=l.match(/^File\d+=(.*)/i);if(m)l=m[1];
+    let p=l;try{p=decodeURIComponent(l)}catch(_){}
+    const base=p.split(/[\\/]/).pop().replace(/\.[^.]+$/,'');
+    if(base)out.push({base,title});
+    title='';
+  });
+  plist=out;
+  updPl(out.length?'':'No se pudo leer ninguna canción de ese archivo.');
+};
+const AUD=/\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|wma|aif|aiff|webm|mp4)$/i;
+function addFiles(list){
+  let added=0,skipped=0;
+  [...list].forEach(f=>{
+    if(!(f.type.startsWith('audio/')||AUD.test(f.name))){skipped++;return}
+    const k=f.name+'|'+f.size;
+    if(fileKeys.has(k))return;
+    fileKeys.add(k);added++;
+    fileSongs.push({name:f.name.replace(/\.[^.]+$/,''),url:URL.createObjectURL(f)});
+  });
+  updFiles();
+  if(!added&&skipped)$('fcount').textContent='No se encontraron audios en la selección.';
+}
+$('files').onchange=e=>{addFiles(e.target.files);e.target.value=''};
+$('folder').onchange=e=>{addFiles(e.target.files);e.target.value=''};
+function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+
+$('start').onclick=()=>{
+  names=[$('n0').value.trim()||'Equipo 1',$('n1').value.trim()||'Equipo 2'];
+  let pool=fileSongs;
+  if(plist.length){
+    if(fileSongs.length){
+      const map=new Map(plist.map(p=>[norm(p.base),p]));
+      pool=fileSongs.filter(s=>map.has(norm(s.name))).map(s=>({name:map.get(norm(s.name)).title||s.name,url:s.url}));
+      if(!pool.length){alert('Ningún audio cargado coincide con la lista. Carga la carpeta donde están esas canciones.');return}
+    }else pool=plist.map(p=>({name:p.title||p.base,url:null}));
+  }
+  songs=pool.length?pool:$('list').value.split('\n').map(s=>s.trim()).filter(Boolean).map(n=>({name:n,url:null}));
+  if(!songs.length){alert('Añade al menos una canción.');return}
+  score=[0,0];deck=[];
+  $('setup').classList.add('hide');$('game').classList.remove('hide');$('win').classList.add('hide');
+  ['0','1'].forEach(i=>{$('tn'+i).textContent=names[i];$('bn'+i).textContent=names[i]});
+  newRound();
+};
+$('reset').onclick=$('again').onclick=()=>{stopAudio();clearInterval(timer);$('game').classList.add('hide');$('win').classList.add('hide');$('setup').classList.remove('hide')};
+
+let rec=null,vErr=false;
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!SR){$('voice').disabled=true;$('vhint').textContent='Tu navegador no admite reconocimiento de voz (prueba con Chrome).'}
+const wn=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\(.*?\)|\[.*?\]/g,' ').replace(/[^a-z0-9]+/g,' ').split(' ').filter(Boolean);
+function ratio(words,hs){
+  if(!words.length)return 0;
+  return words.filter(w=>hs.includes(' '+w+' ')||(w.length>=4&&hs.includes(w))).length/words.length;
+}
+function matches(t){
+  const hs=' '+wn(t).join(' ')+' ';
+  const i=cur.name.indexOf(' - ');
+  const artist=i>0?cur.name.slice(0,i):'',title=i>0?cur.name.slice(i+3):cur.name;
+  if(ratio(wn(title),hs)>=0.7)return true;
+  return artist.split(/&|,|\bfeat\.?|\bft\.?|\by\b|\bx\b/i).some(a=>{const w=wn(a);return w.length&&ratio(w,hs)>=0.99});
+}
+function startVoice(){
+  if(!$('voice').checked||!SR)return;
+  vErr=false;$('heard').textContent='🎤 Escuchando…';
+  try{
+    const me=new SR();rec=me;
+    me.lang='es-ES';me.interimResults=true;me.continuous=true;me.maxAlternatives=3;
+    me.onresult=e=>{
+      let all='';
+      for(const r of e.results)for(let i=0;i<r.length;i++)all+=' '+r[i].transcript;
+      $('heard').textContent='🎤 «'+e.results[e.results.length-1][0].transcript.trim()+'»';
+      if(phase==='answering'&&rec===me&&matches(all))judge(true);
+    };
+    me.onerror=ev=>{if(ev.error!=='no-speech'&&ev.error!=='aborted'){vErr=true;$('heard').textContent=(ev.error==='not-allowed'||ev.error==='service-not-allowed')?'🎤 Micrófono bloqueado en esta página. Puntúa con los botones ✔ / ✘.':'🎤 No se pudo usar el micrófono ('+ev.error+'). Puntúa con los botones.'}};
+    me.onend=()=>{if(rec===me&&phase==='answering'&&!vErr){try{me.start()}catch(_){}}};
+    me.start();
+  }catch(_){}
+}
+function stopVoice(){if(rec){const r=rec;rec=null;try{r.abort()}catch(_){}}}
+function pickStart(){
+  const lo=Math.min(8,dur*.12),hi=Math.max(lo,dur-FRAG-2);
+  let s=lo,n=0;
+  do{s=lo+Math.random()*(hi-lo);n++}while(n<25&&Math.abs(s-startAt)<FRAG+1&&hi-lo>2*(FRAG+1));
+  startAt=s;stopAt=s+FRAG;
+}
+function stopAudio(){clearTimeout(gapT);gap=false;if(audio){audio.pause();audio=null}}
+function sfx(ok){
+  try{
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+    if(ac.state==='suspended')ac.resume();
+    const seq=ok?[[523,0,.12,'triangle'],[659,.12,.12,'triangle'],[784,.24,.12,'triangle'],[1047,.36,.3,'triangle']]:[[220,0,.25,'sawtooth'],[165,.22,.4,'sawtooth']];
+    seq.forEach(([f,t,d,w])=>{
+      const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime+t;
+      o.type=w;o.frequency.value=f;
+      g.gain.setValueAtTime(.0001,n);g.gain.exponentialRampToValueAtTime(.25,n+.02);g.gain.exponentialRampToValueAtTime(.0001,n+d);
+      o.connect(g);g.connect(ac.destination);o.start(n);o.stop(n+d+.05);
+    });
+  }catch(e){}
+}
+function newRound(){
+  stopAudio();clearInterval(timer);
+  if(!deck.length)deck=shuffle(songs);
+  cur=deck.pop();$('heard').textContent='';locked=[false,false];team=-1;phase='ready';
+  $('answer').classList.add('hide');$('show').classList.remove('hide');
+  render();
+}
+function playClip(){
+  if(phase!=='ready')return;
+  phase='playing';
+  if(cur.url){
+    audio=new Audio(cur.url);
+    audio.onerror=()=>{audio=null;$('status').textContent='No se pudo reproducir el audio: reprodúcelo tú y pulsad el botón.'};
+    audio.onloadedmetadata=()=>{
+      dur=audio.duration||60;
+      pickStart();
+      audio.currentTime=startAt;
+      audio.play().catch(()=>{});
+    };
+    audio.ontimeupdate=()=>{
+      if(phase==='playing'&&audio&&!gap&&audio.currentTime>=stopAt){
+        audio.pause();gap=true;
+        gapT=setTimeout(()=>{gap=false;if(phase==='playing'&&audio){audio.currentTime=startAt;audio.play().catch(()=>{})}},800);
+      }
+    };
+  }
+  render();
+}
+function buzz(t){
+  if(phase!=='playing'||locked[t])return;
+  clearTimeout(gapT);gap=false;
+  if(audio){audio.pause();audio.currentTime=startAt}
+  phase='answering';team=t;left=ANS;startVoice();
+  clearInterval(timer);
+  timer=setInterval(()=>{left-=.1;if(left<=0){clearInterval(timer);left=0;judge(false,true)}render()},100);
+  render();
+}
+function judge(ok,auto){
+  if(phase!=='answering')return;
+  stopVoice();
+  clearInterval(timer);
+  sfx(!!ok);
+  if(ok){score[team]++;if(score[team]>=GOAL){reveal();render();return endGame(team)}reveal();}
+  else{
+    locked[team]=true;
+    if(locked[0]&&locked[1])locked=[false,false];
+    {phase='playing';team=-1;if(audio){clearTimeout(gapT);gap=false;audio.pause();pickStart();audio.currentTime=startAt;gapT=setTimeout(()=>{if(phase==='playing'&&audio)audio.play().catch(()=>{})},900)}}
+  }
+  render();
+}
+function reveal(){phase='done';$('answer').classList.remove('hide');$('show').classList.add('hide');stopAudio()}
+function endGame(t){$('wt').textContent='¡Gana '+names[t]+'!';$('win').classList.remove('hide')}
+
+function render(){
+  $('p0').textContent=score[0];$('p1').textContent=score[1];
+  [0,1].forEach(i=>{
+    $('T'+i).classList.toggle('on',team===i&&phase==='answering');
+    $('T'+i).classList.toggle('lock',locked[i]&&phase!=='done');
+    $('bar'+i).style.width=(team===i&&phase==='answering')?(left/ANS*100)+'%':'0';
+    $('bz'+i).disabled=!(phase==='playing'&&!locked[i]);
+  });
+  $('play').disabled=phase!=='ready';
+  $('judge').classList.toggle('hide',phase!=='answering');
+  $('clock').textContent=phase==='answering'?left.toFixed(1)+' s':'';
+  $('answer').innerHTML='Respuesta: <b>'+cur.name.replace(/</g,'&lt;')+'</b>';
+  const s={ready:'Preparados… pulsa «Reproducir fragmento»',
+    playing:cur.url?'🎧 Escuchad y pulsad vuestro botón cuando lo sepáis':'🎧 El anfitrión reproduce la canción. ¡Pulsad cuando lo sepáis!',
+    answering:'⏱ ¡Responde '+(team>=0?names[team]:'')+'!',
+    done:'Era: '+cur.name}[phase];
+  if(!(phase==='playing'&&$('status').textContent.startsWith('No se pudo')||phase==='playing'&&$('status').textContent.startsWith('Fragmento terminado')))$('status').textContent=s;
+}
+$('play').onclick=playClip;
+$('next').onclick=newRound;
+$('bz0').onclick=()=>buzz(0);$('bz1').onclick=()=>buzz(1);
+$('yes').onclick=()=>judge(true);$('no').onclick=()=>judge(false);
+$('show').onclick=()=>{$('answer').classList.remove('hide');$('show').classList.add('hide')};
+document.addEventListener('keydown',e=>{
+  if($('game').classList.contains('hide')||e.target.tagName==='INPUT')return;
+  const k=e.key.toLowerCase();
+  if(k==='a')buzz(0);else if(k==='l')buzz(1);else if(k===' '){e.preventDefault();playClip()}
+});
+</script>
+</body>
+</html>
