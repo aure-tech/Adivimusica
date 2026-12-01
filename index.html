@@ -67,7 +67,7 @@ Alex Warren - Ordinary</textarea>
     <label>O elige una carpeta entera (se cargan todos los audios que contenga):</label>
     <input type="file" id="folder" webkitdirectory directory multiple>
     <div class="hint" id="fcount"></div>
-    <label style="display:flex;gap:8px;align-items:center;margin-top:14px"><input type="checkbox" id="voice"> 🎤 Reconocer la respuesta por voz (puntúa solo)</label>
+    <label style="display:flex;gap:8px;align-items:center;margin-top:14px"><input type="checkbox" id="voice"> 🎤 Grabar la respuesta y que el juego dé su opinión</label>
     <div class="hint" id="vhint" style="text-align:left"></div>
   </div>
   <button class="big" style="width:100%" id="start">Empezar partida (primero en llegar a 10)</button>
@@ -82,6 +82,7 @@ Alex Warren - Ordinary</textarea>
     <div class="status" id="status"></div>
     <div class="clock" id="clock"></div>
     <div class="hint" id="heard" style="min-height:1.2em;font-size:1rem"></div>
+    <div id="verdict" class="hide"><div class="hint" id="opinion" style="font-size:1rem"></div><button class="sec" id="replay" disabled style="margin-top:8px">▶ Escuchar grabación</button></div>
     <div class="row" style="margin-bottom:10px">
       <button class="buzz b0" id="bz0">🔔 <span id="bn0"></span><br><small>(tecla A)</small></button>
       <button class="buzz b1" id="bz1">🔔 <span id="bn1"></span><br><small>(tecla L)</small></button>
@@ -173,9 +174,9 @@ $('start').onclick=()=>{
 };
 $('reset').onclick=$('again').onclick=()=>{stopAudio();clearInterval(timer);$('game').classList.add('hide');$('win').classList.add('hide');$('setup').classList.remove('hide')};
 
-let rec=null,vErr=false;
+let rec=null,vErr=false,voiceId=0,heardAll='',recBlob=null,mr=null,replayAud=null;
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-if(!SR){$('voice').disabled=true;$('vhint').textContent='Tu navegador no admite reconocimiento de voz (prueba con Chrome).'}
+if(!SR)$('vhint').textContent='Tu navegador no entiende voz: se grabará la respuesta, pero sin opinión del juego.';
 const wn=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\(.*?\)|\[.*?\]/g,' ').replace(/[^a-z0-9]+/g,' ').split(' ').filter(Boolean);
 function ratio(words,hs){
   if(!words.length)return 0;
@@ -190,7 +191,7 @@ function matches(t){
 }
 function startVoice(){
   if(!$('voice').checked||!SR)return;
-  vErr=false;$('heard').textContent='🎤 Escuchando…';
+  vErr=false;const id=voiceId;$('heard').textContent='🎤 Escuchando…';
   try{
     const me=new SR();rec=me;
     me.lang='es-ES';me.interimResults=true;me.continuous=true;me.maxAlternatives=3;
@@ -198,14 +199,32 @@ function startVoice(){
       let all='';
       for(const r of e.results)for(let i=0;i<r.length;i++)all+=' '+r[i].transcript;
       $('heard').textContent='🎤 «'+e.results[e.results.length-1][0].transcript.trim()+'»';
-      if(phase==='answering'&&rec===me&&matches(all))judge(true);
+      if(id===voiceId){heardAll=all;setOpinion()}
     };
     me.onerror=ev=>{if(ev.error!=='no-speech'&&ev.error!=='aborted'){vErr=true;$('heard').textContent=(ev.error==='not-allowed'||ev.error==='service-not-allowed')?'🎤 Micrófono bloqueado en esta página. Puntúa con los botones ✔ / ✘.':'🎤 No se pudo usar el micrófono ('+ev.error+'). Puntúa con los botones.'}};
-    me.onend=()=>{if(rec===me&&phase==='answering'&&!vErr){try{me.start()}catch(_){}}};
+    me.onend=()=>{if(id===voiceId&&phase==='answering'&&!vErr){try{me.start()}catch(_){}}};
     me.start();
   }catch(_){}
 }
-function stopVoice(){if(rec){const r=rec;rec=null;try{r.abort()}catch(_){}}}
+function setOpinion(){
+  const el=$('opinion');
+  if(!$('voice').checked){el.textContent='Opinión del juego: sin análisis (activa la grabación al inicio).';return}
+  if(!SR){el.textContent='Opinión del juego: tu navegador no entiende voz. Escucha la grabación.';return}
+  if(!heardAll.trim()){el.textContent='🤖 Opinión del juego: de momento no he entendido nada.';return}
+  el.innerHTML=matches(heardAll)?'🤖 Opinión del juego: parece <b style="color:var(--ok)">CORRECTO</b>':'🤖 Opinión del juego: parece <b style="color:var(--ko)">INCORRECTO</b>';
+}
+function startRec(){
+  if(!$('voice').checked||!navigator.mediaDevices||!window.MediaRecorder)return;
+  const id=voiceId;
+  navigator.mediaDevices.getUserMedia({audio:true}).then(st=>{
+    if(id!==voiceId||phase!=='answering'){st.getTracks().forEach(t=>t.stop());return}
+    const ch=[],m=new MediaRecorder(st);mr=m;
+    m.ondataavailable=e=>{if(e.data.size)ch.push(e.data)};
+    m.onstop=()=>{st.getTracks().forEach(t=>t.stop());if(id===voiceId){recBlob=new Blob(ch,{type:m.mimeType||'audio/webm'});render()}};
+    m.start();
+  }).catch(()=>{});
+}
+function stopVoice(){if(rec){const r=rec;rec=null;try{r.stop()}catch(_){}}if(mr&&mr.state!=='inactive'){try{mr.stop()}catch(_){}}}
 function pickStart(){
   const lo=Math.min(8,dur*.12),hi=Math.max(lo,dur-FRAG-2);
   let s=lo,n=0;
@@ -258,13 +277,13 @@ function buzz(t){
   if(phase!=='playing'||locked[t])return;
   clearTimeout(gapT);gap=false;
   if(audio){audio.pause();audio.currentTime=startAt}
-  phase='answering';team=t;left=ANS;startVoice();
+  phase='answering';team=t;left=ANS;voiceId++;heardAll='';recBlob=null;if(replayAud){replayAud.pause();replayAud=null}startVoice();startRec();setOpinion();
   clearInterval(timer);
-  timer=setInterval(()=>{left-=.1;if(left<=0){clearInterval(timer);left=0;judge(false,true)}render()},100);
+  timer=setInterval(()=>{left-=.1;if(left<=0){clearInterval(timer);left=0;stopVoice();phase='judging'}render()},100);
   render();
 }
 function judge(ok,auto){
-  if(phase!=='answering')return;
+  if(phase!=='answering'&&phase!=='judging')return;
   stopVoice();
   clearInterval(timer);
   sfx(!!ok);
@@ -288,16 +307,20 @@ function render(){
     $('bz'+i).disabled=!(phase==='playing'&&!locked[i]);
   });
   $('play').disabled=phase!=='ready';
-  $('judge').classList.toggle('hide',phase!=='answering');
+  $('judge').classList.toggle('hide',!(phase==='answering'||phase==='judging'));
+  $('verdict').classList.toggle('hide',!(phase==='answering'||phase==='judging'));
+  $('replay').disabled=!recBlob;
   $('clock').textContent=phase==='answering'?left.toFixed(1)+' s':'';
   $('answer').innerHTML='Respuesta: <b>'+cur.name.replace(/</g,'&lt;')+'</b>';
   const s={ready:'Preparados… pulsa «Reproducir fragmento»',
     playing:cur.url?'🎧 Escuchad y pulsad vuestro botón cuando lo sepáis':'🎧 El anfitrión reproduce la canción. ¡Pulsad cuando lo sepáis!',
     answering:'⏱ ¡Responde '+(team>=0?names[team]:'')+'!',
+    judging:'⏸ Tiempo agotado. Decide el anfitrión ('+(team>=0?names[team]:'')+')',
     done:'Era: '+cur.name}[phase];
   if(!(phase==='playing'&&$('status').textContent.startsWith('No se pudo')||phase==='playing'&&$('status').textContent.startsWith('Fragmento terminado')))$('status').textContent=s;
 }
 $('play').onclick=playClip;
+$('replay').onclick=()=>{if(!recBlob)return;if(replayAud)replayAud.pause();replayAud=new Audio(URL.createObjectURL(recBlob));replayAud.play().catch(()=>{})};
 $('next').onclick=newRound;
 $('bz0').onclick=()=>buzz(0);$('bz1').onclick=()=>buzz(1);
 $('yes').onclick=()=>judge(true);$('no').onclick=()=>judge(false);
