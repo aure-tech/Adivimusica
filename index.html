@@ -97,7 +97,7 @@ Alex Warren - Ordinary</textarea>
       <button class="ok big" id="yes">✔ Acertó +1</button>
       <button class="ko big" id="no">✘ Falló</button>
     </div>
-    <div class="hint">Al pulsar el botón, el equipo tiene 5 segundos para responder. Espacio = reproducir.</div>
+    <div class="hint">Juego por turnos: responde el equipo con turno y, si falla, rebota al otro con otro trozo. Tienes 5 segundos tras pulsar. Espacio = reproducir.</div>
   </div>
   <button class="sec" id="reset" style="width:100%">Nueva partida</button>
 </section>
@@ -109,7 +109,7 @@ Alex Warren - Ordinary</textarea>
 const GOAL=10, FRAG=3, ANS=5;
 const $=id=>document.getElementById(id);
 let songs=[],deck=[],names=['',''],score=[0,0],cur=null,phase='idle',team=-1,locked=[false,false],
-    timer=null,left=0,audio=null,fileSongs=[],stopAt=0,startAt=0,gap=false,gapT=null,dur=60,ac=null;
+    timer=null,left=0,audio=null,fileSongs=[],stopAt=0,startAt=0,gap=false,gapT=null,turn=0,rebound=false,dur=60,ac=null;
 
 let fileKeys=new Set();
 function updFiles(){
@@ -168,7 +168,7 @@ $('start').onclick=()=>{
   }
   songs=pool.length?pool:$('list').value.split('\n').map(s=>s.trim()).filter(Boolean).map(n=>({name:n,url:null}));
   if(!songs.length){alert('Añade al menos una canción.');return}
-  score=[0,0];deck=[];
+  score=[0,0];deck=[];turn=Math.random()<.5?0:1;
   $('setup').classList.add('hide');$('game').classList.remove('hide');$('win').classList.add('hide');
   ['0','1'].forEach(i=>{$('tn'+i).textContent=names[i];$('bn'+i).textContent=names[i]});
   newRound();
@@ -266,7 +266,7 @@ function sfx(ok){
 function newRound(){
   stopReveal();stopAudio();clearInterval(timer);
   if(!deck.length)deck=shuffle(songs);
-  cur=deck.pop();$('heard').textContent='';locked=[false,false];team=-1;phase='ready';
+  cur=deck.pop();$('heard').textContent='';turn=1-turn;locked=[turn!==0,turn!==1];rebound=false;team=-1;phase='ready';
   $('answer').classList.add('hide');$('show').classList.remove('hide');
   render();
 }
@@ -307,9 +307,8 @@ function judge(ok,auto){
   sfx(!!ok);
   if(ok){score[team]++;if(score[team]>=GOAL){reveal();playReveal();render();return endGame(team)}reveal();playReveal();}
   else{
-    locked[team]=true;
-    if(locked[0]&&locked[1])locked=[false,false];
-    {phase='playing';team=-1;if(audio){clearTimeout(gapT);gap=false;audio.pause();pickStart();audio.currentTime=startAt;gapT=setTimeout(()=>{if(phase==='playing'&&audio)audio.play().catch(()=>{})},900)}}
+    if(rebound){reveal();}
+    else{locked=[team===0,team===1];rebound=true;phase='playing';team=-1;if(audio){clearTimeout(gapT);gap=false;audio.pause();pickStart();audio.currentTime=startAt;gapT=setTimeout(()=>{if(phase==='playing'&&audio)audio.play().catch(()=>{})},900)}}
   }
   render();
 }
@@ -330,8 +329,8 @@ function render(){
   $('replay').disabled=!recBlob;
   $('clock').textContent=phase==='answering'?left.toFixed(1)+' s':'';
   $('answer').innerHTML='Respuesta: <b>'+cur.name.replace(/</g,'&lt;')+'</b>';
-  const s={ready:'Preparados… pulsa «Reproducir fragmento»',
-    playing:cur.url?'🎧 Escuchad y pulsad vuestro botón cuando lo sepáis':'🎧 El anfitrión reproduce la canción. ¡Pulsad cuando lo sepáis!',
+  const s={ready:'Turno de '+names[turn]+'. Pulsa «Reproducir fragmento»',
+    playing:'🎧 '+(rebound?'¡REBOTE! ':'')+'Turno de '+names[locked[0]?1:0]+': pulsa tu botón cuando lo sepas'+(cur.url?'':' (el anfitrión reproduce la canción)'),
     answering:'⏱ ¡Responde '+(team>=0?names[team]:'')+'!',
     judging:'⏸ Tiempo agotado ('+(team>=0?names[team]:'')+')',
     done:'Era: '+cur.name}[phase];
