@@ -16,6 +16,7 @@ h1{font-size:1.5rem;margin:.2em 0 .6em;text-align:center}
 label{font-size:.85rem;color:var(--mu);display:block;margin:8px 0 4px}
 input[type=text],textarea{width:100%;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit}
 textarea{min-height:130px}
+select{width:100%;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit}
 button{font:inherit;border:0;border-radius:12px;padding:12px 16px;cursor:pointer;color:#fff;background:var(--tx);font-weight:600}
 button:disabled{opacity:.35;cursor:not-allowed}
 .row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1}
@@ -69,6 +70,11 @@ Alex Warren - Ordinary</textarea>
     <div class="hint" id="fcount"></div>
     <label style="display:flex;gap:8px;align-items:center;margin-top:14px"><input type="checkbox" id="voice"> 🎤 Grabar la respuesta del equipo</label>
     <div class="hint" id="vhint" style="text-align:left"></div>
+    <label>La partida tiene 3 pruebas: 1) adivinar canciones (5 por equipo), 2) cantar y adivinar (5 por equipo), 3) la palabra (5 palabras). Para no repetir canciones hacen falta 20.</label>
+    <select id="mode" class="hide"><option value="1">Parte 1: adivinar fragmentos</option><option value="2">Parte 2: cantar y adivinar</option><option value="3">Parte 3: la palabra en la canción</option><option value="mix">Las tres partes alternadas</option></select>
+    <div class="hint" style="text-align:left">La parte 2 graba a un equipo cantando y necesita el micrófono.</div>
+    <label>Palabras para la parte 3 (separadas por comas)</label>
+    <textarea id="words" style="min-height:70px">amor, corazón, noche, baile, fuego, luna, vida, tiempo, cielo, mar, lluvia, sol, sueño, ojos, calle, verano, fiesta, beso, estrella, camino, libre, loca, llorar, mundo, ángel, diablo, café, bailar, olvidar, volver, playa, ciudad</textarea>
   </div>
   <button class="big" style="width:100%" id="start">Empezar partida (primero en llegar a 10)</button>
 </section>
@@ -79,8 +85,22 @@ Alex Warren - Ordinary</textarea>
     <div class="team t1" id="T1"><div class="n" id="tn1"></div><div class="p" id="p1">0</div><div class="bar"><i id="bar1"></i></div></div>
   </div>
   <div id="verdict" class="hide" style="margin-bottom:14px"><button class="buzz" id="replay" disabled style="width:100%;background:var(--ok)">▶ Escuchar grabación</button></div>
+  <div id="verdict2" class="hide" style="margin-bottom:14px"><button class="buzz" id="singReplay" disabled style="width:100%;background:var(--ok)">▶ Escuchar la canción cantada</button></div>
   <div class="card stage">
+    <div class="hint" id="prog"></div>
     <div class="status" id="status"></div>
+    <div id="p2" class="hide">
+      <button class="sec big" id="reveal2" style="width:100%">👁 Mostrar la canción (solo al equipo que canta)</button>
+      <div class="ans hide" id="title2" style="font-size:1.2rem"></div>
+      <div class="row" style="margin:10px 0">
+        <button class="big ok" id="startSing">🎤 Empezar a cantar</button>
+        <button class="big ko" id="stopSing" disabled>⏹ Terminar</button>
+      </div>
+    </div>
+    <div id="p3" class="hide">
+      <div class="clock" id="wordTxt" style="font-size:2.8rem;text-transform:uppercase"></div>
+      <button class="big ok" id="start3" style="width:100%;margin-bottom:10px">▶ Empezar</button>
+    </div>
     <div class="clock" id="clock"></div>
     <div class="hint" id="heard" style="min-height:1.2em;font-size:1rem"></div>
     
@@ -103,13 +123,14 @@ Alex Warren - Ordinary</textarea>
 </section>
 </main>
 
+<div class="win hide" id="intro"><h2 id="it"></h2><p id="ip" style="max-width:420px;font-size:1.1rem"></p><button class="big" id="igo">Empezar la prueba</button></div>
 <div class="win hide" id="win"><div style="font-size:4rem">🏆</div><h2 id="wt"></h2><button class="big" id="again">Jugar otra vez</button></div>
 
 <script>
-const GOAL=10, FRAG=3, ANS=5;
+const GOAL=1e9, FRAG=3, ANS=5, SING=20;
 const $=id=>document.getElementById(id);
 let songs=[],deck=[],names=['',''],score=[0,0],cur=null,phase='idle',team=-1,locked=[false,false],
-    timer=null,left=0,audio=null,fileSongs=[],stopAt=0,startAt=0,gap=false,gapT=null,turn=0,rebound=false,dur=60,ac=null;
+    timer=null,left=0,audio=null,fileSongs=[],stopAt=0,startAt=0,gap=false,gapT=null,plan=[],prevPart=0,word='',p3win=0,words=[],wdeck=[],part=1,mode='1',roundNo=0,singBlob=null,singMr=null,singAud=null,turn=0,rebound=false,dur=60,ac=null;
 
 let fileKeys=new Set();
 function updFiles(){
@@ -168,12 +189,12 @@ $('start').onclick=()=>{
   }
   songs=pool.length?pool:$('list').value.split('\n').map(s=>s.trim()).filter(Boolean).map(n=>({name:n,url:null}));
   if(!songs.length){alert('Añade al menos una canción.');return}
-  score=[0,0];deck=[];turn=Math.random()<.5?0:1;
+  score=[0,0];deck=[];plan=[...Array(10).fill(1),...Array(10).fill(2),...Array(5).fill(3)];roundNo=0;prevPart=0;words=$('words').value.split(/[,\n]+/).map(s=>s.trim()).filter(Boolean);wdeck=[];turn=Math.random()<.5?0:1;
   $('setup').classList.add('hide');$('game').classList.remove('hide');$('win').classList.add('hide');
   ['0','1'].forEach(i=>{$('tn'+i).textContent=names[i];$('bn'+i).textContent=names[i]});
   newRound();
 };
-$('reset').onclick=$('again').onclick=()=>{stopReveal();stopAudio();clearInterval(timer);$('game').classList.add('hide');$('win').classList.add('hide');$('setup').classList.remove('hide')};
+$('reset').onclick=$('again').onclick=()=>{stopReveal();stopAudio();clearInterval(timer);$('game').classList.add('hide');$('win').classList.add('hide');$('intro').classList.add('hide');$('setup').classList.remove('hide')};
 
 let rec=null,vErr=false,voiceId=0,heardAll='',recBlob=null,mr=null,replayAud=null;
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -226,10 +247,48 @@ function startRec(){
   }).catch(()=>{});
 }
 function stopVoice(){if(rec){const r=rec;rec=null;try{r.stop()}catch(_){}}if(mr&&mr.state!=='inactive'){try{mr.stop()}catch(_){}}}
+function stopSingAud(){if(singAud){singAud.pause();singAud=null}}
+function startSing(){
+  if(phase!=='sing')return;
+  if(!navigator.mediaDevices||!window.MediaRecorder){alert('Tu navegador no puede grabar audio.');return}
+  const rid=roundNo;
+  navigator.mediaDevices.getUserMedia({audio:true}).then(st=>{
+    if(phase!=='sing'||rid!==roundNo){st.getTracks().forEach(t=>t.stop());return}
+    const ch=[],m=new MediaRecorder(st);singMr=m;
+    m.ondataavailable=e=>{if(e.data.size)ch.push(e.data)};
+    m.onstop=()=>{st.getTracks().forEach(t=>t.stop());if(rid===roundNo){singBlob=new Blob(ch,{type:m.mimeType||'audio/webm'});render()}};
+    m.start();
+    phase='singing';left=SING;clearInterval(timer);
+    timer=setInterval(()=>{left-=.1;if(left<=0)stopSing();render()},100);
+    render();
+  }).catch(()=>{alert('No se pudo usar el micrófono. Revisa el permiso del navegador.')});
+}
+function stopSing(){
+  if(phase!=='singing')return;
+  clearInterval(timer);left=0;
+  if(singMr&&singMr.state!=='inactive'){try{singMr.stop()}catch(_){}}
+  phase='playing';render();
+}
+const INTRO={1:['🎧 Prueba 1: Adivina la canción','Cada equipo tiene 5 canciones. Si el equipo con turno falla, rebota al rival. +1 punto por acierto.'],2:['🎤 Prueba 2: Canta y adivina','Un equipo canta una canción (se graba) y el otro debe adivinarla. 5 por equipo. +1 punto por acierto.'],3:['🔤 Prueba 3: La palabra','Sale una palabra y los equipos se alternan cantando una canción que la contenga (5 s). Quien falla da el punto al rival. 5 palabras.']};
+function showIntro(p){$('it').textContent=INTRO[p][0];$('ip').textContent=INTRO[p][1];$('intro').classList.remove('hide')}
+function finishGame(){
+  stopReveal();stopAudio();clearInterval(timer);
+  const w=score[0]===score[1]?-1:score[0]>score[1]?0:1;
+  $('wt').textContent=(w<0?'¡Empate!':'¡Gana '+names[w]+'!')+'  '+score[0]+' - '+score[1];
+  $('win').classList.remove('hide');
+}
+function pickWord(){if(!wdeck.length)wdeck=shuffle(words.length?words:['amor']);return wdeck.pop()}
+function startTurn3(t){
+  phase='answering';team=t;left=ANS;voiceId++;recBlob=null;
+  if(replayAud){replayAud.pause();replayAud=null}
+  startRec();clearInterval(timer);
+  timer=setInterval(()=>{left-=.1;if(left<=0){clearInterval(timer);left=0;stopVoice();phase='judging'}render()},100);
+  render();
+}
 let revealAud=null,revealT=null;
 function stopReveal(){clearTimeout(revealT);if(revealAud){revealAud.pause();revealAud=null}}
 function playReveal(){
-  if(!cur||!cur.url)return;
+  if(!cur||!cur.url||part===2)return;
   stopReveal();
   const a=new Audio(cur.url),from=startAt,to=from+10;
   revealAud=a;
@@ -266,7 +325,12 @@ function sfx(ok){
 function newRound(){
   stopReveal();stopAudio();clearInterval(timer);
   if(!deck.length)deck=shuffle(songs);
-  cur=deck.pop();$('heard').textContent='';turn=1-turn;locked=[turn!==0,turn!==1];rebound=false;team=-1;phase='ready';
+  cur=deck.pop();$('heard').textContent='';turn=1-turn;if(singMr&&singMr.state!=='inactive'){try{singMr.stop()}catch(_){}}
+  if(roundNo>=plan.length){finishGame();return}
+  part=plan[roundNo];roundNo++;
+  if(part!==prevPart){prevPart=part;showIntro(part)}
+  singBlob=null;stopSingAud();$('title2').classList.add('hide');
+  locked=part===2?[turn===0,turn===1]:[turn!==0,turn!==1];rebound=part===2;team=-1;phase=part===3?'word':part===2?'sing':'ready';if(part===3)word=pickWord();
   $('answer').classList.add('hide');$('show').classList.remove('hide');
   render();
 }
@@ -293,7 +357,7 @@ function playClip(){
 }
 function buzz(t){
   if(phase!=='playing'||locked[t])return;
-  clearTimeout(gapT);gap=false;
+  stopSingAud();clearTimeout(gapT);gap=false;
   if(audio){audio.pause();audio.currentTime=startAt}
   phase='answering';team=t;left=ANS;voiceId++;heardAll='';recBlob=null;if(replayAud){replayAud.pause();replayAud=null}startRec();
   clearInterval(timer);
@@ -305,6 +369,13 @@ function judge(ok,auto){
   stopVoice();
   clearInterval(timer);
   sfx(!!ok);
+  if(part===3){
+    if(ok){startTurn3(1-team);return}
+    const w=1-team;p3win=w;score[w]++;
+    reveal();
+    if(score[w]>=GOAL){render();endGame(w);return}
+    render();return;
+  }
   if(ok){score[team]++;if(score[team]>=GOAL){reveal();playReveal();render();return endGame(team)}reveal();playReveal();}
   else{
     if(rebound){reveal();}
@@ -324,19 +395,43 @@ function render(){
     $('bz'+i).disabled=!(phase==='playing'&&!locked[i]);
   });
   $('play').disabled=phase!=='ready';
+  $('play').classList.toggle('hide',part===2||part===3);
+  $('prog').textContent='Prueba '+part+' de 3 · ronda '+plan.slice(0,roundNo).filter(x=>x===part).length+' de '+plan.filter(x=>x===part).length+' · '+names[0]+' '+score[0]+' - '+score[1]+' '+names[1];
+  $('next').textContent=roundNo>=plan.length?'🏁 Ver resultado final':'Siguiente ⏭';
+  $('p3').classList.toggle('hide',part!==3);
+  $('wordTxt').textContent='🔤 '+word;
+  $('start3').classList.toggle('hide',phase!=='word');
+  $('start3').textContent='▶ Empezar: turno de '+names[turn];
+  $('ans').classList.toggle('hide',part===3);
+  $('bz0').classList.toggle('hide',part===3);$('bz1').classList.toggle('hide',part===3);
+  $('yes').textContent=part===3?'✔ Vale, sigue el otro':'✔ Acertó +1';
+  $('no').textContent=part===3?'✘ No sabe (punto al rival)':'✘ Falló';
+  $('p2').classList.toggle('hide',!(part===2&&(phase==='sing'||phase==='singing')));
+  $('startSing').disabled=phase!=='sing';$('stopSing').disabled=phase!=='singing';
+  $('title2').innerHTML='🎼 <b>'+cur.name.replace(/</g,'&lt;')+'</b>';
+  $('verdict2').classList.toggle('hide',!(part===2&&(phase==='playing'||phase==='answering'||phase==='judging')));
+  $('singReplay').disabled=!singBlob;
   $('judge').classList.toggle('hide',!(phase==='answering'||phase==='judging'));
   $('verdict').classList.toggle('hide',!(phase==='answering'||phase==='judging'));
   $('replay').disabled=!recBlob;
-  $('clock').textContent=phase==='answering'?left.toFixed(1)+' s':'';
+  $('clock').textContent=(phase==='answering'||phase==='singing')?left.toFixed(1)+' s':'';
   $('answer').innerHTML='Respuesta: <b>'+cur.name.replace(/</g,'&lt;')+'</b>';
   const s={ready:'Turno de '+names[turn]+'. Pulsa «Reproducir fragmento»',
-    playing:'🎧 '+(rebound?'¡REBOTE! ':'')+'Turno de '+names[locked[0]?1:0]+': pulsa tu botón cuando lo sepas'+(cur.url?'':' (el anfitrión reproduce la canción)'),
-    answering:'⏱ ¡Responde '+(team>=0?names[team]:'')+'!',
+    sing:'🎤 Canta '+names[turn]+'. Muestra la canción solo a ese equipo',singing:'🔴 Grabando a '+names[turn]+'…',
+    playing:part===2?'🎧 '+names[locked[0]?1:0]+': escuchad a '+names[turn]+' y pulsad cuando lo sepáis':'🎧 '+(rebound?'¡REBOTE! ':'')+'Turno de '+names[locked[0]?1:0]+': pulsa tu botón cuando lo sepas'+(cur.url?'':' (el anfitrión reproduce la canción)'),
+    word:'🔤 Palabra nueva. Empieza '+names[turn],
+    answering:part===3?'🎶 '+(team>=0?names[team]:'')+': ¡una canción con «'+word+'»! (5 s)':'⏱ ¡Responde '+(team>=0?names[team]:'')+'!',
     judging:'⏸ Tiempo agotado ('+(team>=0?names[team]:'')+')',
-    done:'Era: '+cur.name}[phase];
+    done:part===3?'🏁 Punto para '+names[p3win]+' · palabra: «'+word+'»':'Era: '+cur.name}[phase];
   if(!(phase==='playing'&&$('status').textContent.startsWith('No se pudo')||phase==='playing'&&$('status').textContent.startsWith('Fragmento terminado')))$('status').textContent=s;
 }
 $('play').onclick=playClip;
+$('reveal2').onclick=()=>$('title2').classList.remove('hide');
+$('start3').onclick=()=>{if(phase==='word')startTurn3(turn)};
+$('igo').onclick=()=>$('intro').classList.add('hide');
+$('startSing').onclick=startSing;
+$('stopSing').onclick=stopSing;
+$('singReplay').onclick=()=>{if(!singBlob)return;stopSingAud();singAud=new Audio(URL.createObjectURL(singBlob));singAud.play().catch(()=>{})};
 $('replay').onclick=()=>{if(!recBlob)return;if(replayAud)replayAud.pause();replayAud=new Audio(URL.createObjectURL(recBlob));replayAud.play().catch(()=>{})};
 $('next').onclick=newRound;
 $('bz0').onclick=()=>buzz(0);$('bz1').onclick=()=>buzz(1);
